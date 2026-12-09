@@ -26,6 +26,10 @@ class InvalidPowerPlant(ClientError):
     """A powerplant description breaks a domain rule (pmin > pmax)."""
 
 
+class InvalidFuels(ClientError):
+    """Market data breaks a domain rule (negative price, wind outside 0-100%)."""
+
+
 class InvariantViolation(DomainError):
     """We broke one of our own guarantees. Never the caller's fault: a bug."""
 
