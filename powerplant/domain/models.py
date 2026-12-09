@@ -1,7 +1,6 @@
-"""Core domain model for the unit-commitment problem.
+"""Domain model for the unit-commitment problem.
 
-Naming follows the business language of the challenge: load, merit order,
-unit commitment, dispatch, curtailment.
+Vocabulary: load, merit order, unit commitment, dispatch, curtailment.
 """
 
 from __future__ import annotations
@@ -10,51 +9,60 @@ import math
 from dataclasses import dataclass
 from enum import StrEnum
 
-from powerplant.domain.errors import BalanceViolation, CommitmentViolation
-
-from .errors import InvalidFuels, InvalidPowerPlant, InvariantViolation
+from .errors import (
+    BalanceViolation,
+    CommitmentViolation,
+    InvalidFuels,
+    InvalidPowerPlant,
+    InvariantViolation,
+)
 
 
 @dataclass(frozen=True, order=True)
 class Power:
-  """A quantity of power, stored as an integer number of 0.1 MW steps.
-  The challenge imposes two invariants at once: every produced value must be
-  a multiple of 0.1 MW, and the values must sum *exactly* to the load.
-  """
+    """A power value, stored as an integer number of 0.1 MW steps.
 
-  deci_mw: int
+    The challenge requires every value to be a multiple of 0.1 MW and the total
+    to match the load exactly. Integers guarantee both; floats guarantee neither.
+    """
 
-  def __post_init__(self) -> None:
-      if self.deci_mw < 0:
-          raise InvariantViolation(
-              f"power cannot be negative: {self.deci_mw / 10} MW"
-          )
+    deci_mw: int
 
-  @classmethod
-  def from_mw(cls, mw: float) -> Power:
-      """Snap a MW value onto the 0.1 MW grid, rounding half up."""
-      return cls(math.floor(mw * 10 + 0.5))
+    def __post_init__(self) -> None:
+        if self.deci_mw < 0:
+            raise InvariantViolation(
+                f"power cannot be negative: {self.deci_mw / 10} MW"
+            )
 
-  @property
-  def mw(self) -> float:
-      return self.deci_mw / 10
+    @classmethod
+    def from_mw(cls, mw: float) -> Power:
+        """Snap a MW value onto the 0.1 MW grid, rounding half up.
 
-  def __add__(self, other: Power) -> Power:
-      if not isinstance(other, Power):
-          return NotImplemented
-      return Power(self.deci_mw + other.deci_mw)
+        Also absorbs float noise: 36 * 0.6 == 21.599999999999998.
+        """
+        return cls(math.floor(mw * 10 + 0.5))
 
-  def __sub__(self, other: Power) -> Power:
-      if not isinstance(other, Power):
-          return NotImplemented
-      return Power(self.deci_mw - other.deci_mw)
+    @property
+    def mw(self) -> float:
+        return self.deci_mw / 10
 
-  def __bool__(self) -> bool:
-      """A unit producing zero power is simply not committed."""
-      return self.deci_mw != 0
+    def __add__(self, other: Power) -> Power:
+        if not isinstance(other, Power):
+            return NotImplemented
+        return Power(self.deci_mw + other.deci_mw)
 
-  def __str__(self) -> str:
-      return f"{self.mw:.1f} MW"
+    def __sub__(self, other: Power) -> Power:
+        if not isinstance(other, Power):
+            return NotImplemented
+        return Power(self.deci_mw - other.deci_mw)
+
+    def __bool__(self) -> bool:
+        """Producing zero power means the unit is off."""
+        return self.deci_mw != 0
+
+    def __str__(self) -> str:
+        return f"{self.mw:.1f} MW"
+
 
 ZERO = Power(0)
 
@@ -64,9 +72,10 @@ class PlantType(StrEnum):
     TURBOJET = "turbojet"
     WINDTURBINE = "windturbine"
 
+
 @dataclass(frozen=True)
 class PowerPlant:
-    """A powerplant as described by the caller, independent of market data."""
+    """A powerplant as described by the caller, before any market data."""
 
     name: str
     type: PlantType
@@ -89,7 +98,7 @@ class PowerPlant:
 
 @dataclass(frozen=True)
 class Fuels:
-    """Market data for the single hour being planned."""
+    """Market data for the hour being planned."""
 
     gas_price: float       # euro/MWh
     kerosine_price: float  # euro/MWh
@@ -102,17 +111,14 @@ class Fuels:
         if not 0 <= self.wind_pct <= 100:
             raise InvalidFuels(f"wind must be in [0, 100] %, got {self.wind_pct}")
 
+
 @dataclass(frozen=True)
 class Unit:
-    """A powerplant resolved against the current market data.
+    """A powerplant priced and derated against the current market data.
 
-    This is the only thing the dispatcher reasons about. Once a plant has been
-    priced and derated, it no longer matters whether it burns gas, kerosine or
-    nothing at all -- which keeps the dispatch algorithm free of fuel logic.
-
-    A windturbine is simply a unit whose pmin equals its pmax: either on at its
-    available power, or off. The dispatcher therefore needs no special case for
-    wind; the generic pmin rule already expresses it.
+    The dispatcher sees only (marginal_cost, pmin, pmax), never a fuel. A
+    windturbine is a unit with pmin == pmax -- on at its available power, or
+    off -- so the dispatcher needs no special case for wind.
     """
 
     plant: PowerPlant
@@ -127,11 +133,7 @@ class Unit:
 
 @dataclass(frozen=True)
 class Allocation:
-    """How much a single unit is asked to produce.
-
-    Guards the commitment rule: a unit is either off, or producing somewhere
-    within [pmin, pmax]. Nothing else is representable.
-    """
+    """How much one unit produces: either off, or within [pmin, pmax]."""
 
     unit: Unit
     power: Power
@@ -146,7 +148,7 @@ class Allocation:
 
 @dataclass(frozen=True)
 class ProductionPlan:
-    """The answer. Guards the balance rule: production must equal the load."""
+    """The answer. Total production must equal the load."""
 
     load: Power
     allocations: tuple[Allocation, ...]
@@ -160,6 +162,5 @@ class ProductionPlan:
 
     @property
     def total_cost(self) -> float:
-        """Euro for the hour. Used for logging, and to compare the dispatcher
-        against the brute-force oracle in the tests."""
+        """Euro for the hour. Used for logging and by the oracle tests."""
         return sum(a.power.mw * a.unit.marginal_cost for a in self.allocations)
