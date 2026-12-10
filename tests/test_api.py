@@ -41,6 +41,15 @@ def test_an_unknown_plant_type_is_rejected(client, example_payload):
     assert client.post("/productionplan", json=payload).status_code == 422
 
 
+def test_an_absurd_load_is_rejected_rather_than_overflowing(client, example_payload):
+    """Snapping 1e308 MW onto the 0.1 MW grid overflows float arithmetic. The
+    contract bounds the value before the domain ever sees it.
+    """
+    payload = example_payload("payload3") | {"load": 1e308}
+
+    assert client.post("/productionplan", json=payload).status_code == 422
+
+
 def test_an_impossible_load_is_rejected_with_a_business_message(
     client, example_payload
 ):

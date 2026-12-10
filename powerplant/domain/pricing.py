@@ -1,5 +1,4 @@
-"""Merit order: turn powerplants plus market data into priced, ranked units.
-"""
+"""Merit order: turn powerplants plus market data into priced, ranked units."""
 
 from __future__ import annotations
 
@@ -9,6 +8,7 @@ from .models import Fuels, PlantType, Power, PowerPlant, Unit
 
 # Emissions attributed to one MWh of electricity, per the challenge statement.
 CO2_TONS_PER_MWH = 0.3
+
 
 def _gasfired(plant: PowerPlant, fuels: Fuels) -> Unit:
     cost = fuels.gas_price / plant.efficiency + CO2_TONS_PER_MWH * fuels.co2_price

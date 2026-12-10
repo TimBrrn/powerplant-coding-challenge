@@ -16,6 +16,9 @@ from powerplant.domain.models import (
     ProductionPlan,
 )
 
+# Huge loads overflow the conversion to tenths of a MW. Reject them here.
+MAX_MW = 1e9
+
 
 class FuelsIn(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
@@ -33,8 +36,8 @@ class PowerPlantIn(BaseModel):
     name: str = Field(min_length=1)
     type: PlantType
     efficiency: float = Field(gt=0, le=1)
-    pmin: float = Field(ge=0)
-    pmax: float = Field(ge=0)
+    pmin: float = Field(ge=0, le=MAX_MW)
+    pmax: float = Field(ge=0, le=MAX_MW)
 
     def to_domain(self) -> PowerPlant:
         return PowerPlant(
@@ -47,7 +50,7 @@ class PowerPlantIn(BaseModel):
 
 
 class ProductionPlanRequest(BaseModel):
-    load: float = Field(ge=0)
+    load: float = Field(ge=0, le=MAX_MW)
     fuels: FuelsIn
     powerplants: list[PowerPlantIn] = Field(min_length=1)
 
